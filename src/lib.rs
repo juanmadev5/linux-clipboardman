@@ -1,0 +1,15 @@
+pub mod app;
+pub mod autostart;
+pub mod clip;
+pub mod config;
+pub mod consts;
+pub mod gdk_clipboard;
+pub mod i18n;
+pub mod mime;
+pub mod shortcut;
+pub mod store;
+pub mod thumbnail;
+pub mod tray;
+pub mod ui;
+pub mod wayland_clipboard;
+pub mod x11;

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Clipboardman
+Comment=Clipboard history with search and pinned entries
+Comment[es]=Historial del portapapeles con búsqueda y elementos fijados
+Keywords=clipboard;copy;paste;history;
+Keywords[es]=portapapeles;copiar;pegar;historial;
+Exec=clipboardman
+Icon=edit-paste
+Terminal=false
+StartupNotify=false
+Categories=Utility;GTK;

@@ -1,0 +1,24 @@
+window.clipboardman {
+  border: 1px solid alpha(currentColor, 0.2);
+}
+.clipboardman row {
+  padding: 6px 8px;
+  border-radius: 6px;
+}
+.clipboardman list {
+  background: transparent;
+}
+.clipboardman .row-action {
+  min-width: 24px;
+  min-height: 24px;
+  padding: 2px;
+  opacity: 0.35;
+}
+.clipboardman row:hover .row-action,
+.clipboardman row:selected .row-action {
+  opacity: 0.8;
+}
+.clipboardman .row-action:hover,
+.clipboardman .row-action.pinned {
+  opacity: 1;
+}
