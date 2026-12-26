@@ -26,12 +26,18 @@ const GDK_BACKEND_WAYLAND: &str = "wayland";
 const ENV_RENDERER: &str = "GSK_RENDERER";
 /// Avoids loading the GPU driver for a small window that is hidden most of the time.
 const SOFTWARE_RENDERER: &str = "cairo";
+/// GDK loads the GPU driver on startup even if the renderer does not use it.
+const ENV_DISABLED_FEATURES: &str = "GDK_DISABLE";
+const GPU_FEATURES: &str = "gl,vulkan";
 const ACTIVATION_RETRY: Duration = Duration::from_millis(150);
 
 const INTERFACE_SCHEMA: &str = "org.gnome.desktop.interface";
 const COLOR_SCHEME_KEY: &str = "color-scheme";
 const PREFER_DARK_PROPERTY: &str = "gtk-application-prefer-dark-theme";
 const PREFER_DARK: &str = "prefer-dark";
+/// Added in GTK 4.16.
+const FONT_RENDERING_PROPERTY: &str = "gtk-font-rendering";
+const FONT_RENDERING_MANUAL: &str = "manual";
 
 enum Backend {
     Gdk(GdkClipboard),
@@ -63,7 +69,12 @@ struct App {
 pub fn run() -> glib::ExitCode {
     if std::env::var_os(ENV_RENDERER).is_none() {
         // SAFETY: no other thread has been started yet.
-        unsafe { std::env::set_var(ENV_RENDERER, SOFTWARE_RENDERER) };
+        unsafe {
+            std::env::set_var(ENV_RENDERER, SOFTWARE_RENDERER);
+            if std::env::var_os(ENV_DISABLED_FEATURES).is_none() {
+                std::env::set_var(ENV_DISABLED_FEATURES, GPU_FEATURES);
+            }
+        }
     }
     // Resolved now because a package upgrade can replace the file later.
     let executable = std::env::current_exe()
@@ -158,6 +169,7 @@ impl App {
             _hold: gtk_app.hold(),
         });
         follow_color_scheme(&display);
+        sharpen_text(&display);
         Ui::load_style(&display);
         app.rebuild_ui();
         app.refresh();
@@ -473,6 +485,28 @@ impl Delegate for App {
 
 fn x11_surface(window: &gtk::ApplicationWindow) -> Option<X11Surface> {
     window.surface()?.downcast().ok()
+}
+
+/// The software renderer places text between pixels by default, which looks blurry
+/// unless the screen has a high density.
+fn sharpen_text(display: &gdk::Display) {
+    let is_high_density = display
+        .monitors()
+        .iter::<gdk::Monitor>()
+        .flatten()
+        .any(|monitor| monitor.scale_factor() > 1);
+    if is_high_density {
+        return;
+    }
+    let settings = gtk::Settings::for_display(display);
+    let manual = settings
+        .find_property(FONT_RENDERING_PROPERTY)
+        .and_then(|property| glib::EnumClass::with_type(property.value_type()))
+        .and_then(|modes| modes.to_value_by_nick(FONT_RENDERING_MANUAL));
+    if let Some(manual) = manual {
+        settings.set_property_from_value(FONT_RENDERING_PROPERTY, &manual);
+    }
+    settings.set_gtk_hint_font_metrics(true);
 }
 
 /// Plain GTK does not follow the dark preference of the desktop by itself.
