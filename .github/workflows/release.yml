@@ -38,6 +38,11 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "is_new=$is_new" >> "$GITHUB_OUTPUT"
+      - name: Preview the release notes
+        if: steps.version.outputs.is_new == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: ./packaging/release-notes.sh "$VERSION" >> "$GITHUB_STEP_SUMMARY"
 
   build:
     name: Build (${{ matrix.arch }})
