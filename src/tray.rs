@@ -23,6 +23,12 @@ pub enum TrayAction {
     Quit,
 }
 
+pub struct TrayEvent {
+    pub action: TrayAction,
+    /// The desktop shows a busy cursor until this launch is reported as complete.
+    pub startup_id: Option<String>,
+}
+
 pub struct TrayEntry {
     pub id: i64,
     pub label: String,
@@ -30,15 +36,15 @@ pub struct TrayEntry {
 }
 
 pub struct Tray {
-    actions: async_channel::Sender<TrayAction>,
+    events: async_channel::Sender<TrayEvent>,
     entries: Vec<TrayEntry>,
     is_paused: bool,
 }
 
 impl Tray {
-    pub fn spawn(actions: async_channel::Sender<TrayAction>) -> Result<Handle<Tray>, ksni::Error> {
+    pub fn spawn(events: async_channel::Sender<TrayEvent>) -> Result<Handle<Tray>, ksni::Error> {
         let tray = Tray {
-            actions,
+            events,
             entries: Vec::new(),
             is_paused: false,
         };
@@ -65,7 +71,10 @@ impl Tray {
     }
 
     fn send(&self, action: TrayAction) {
-        let _ = self.actions.try_send(action);
+        let _ = self.events.try_send(TrayEvent {
+            action,
+            startup_id: ksni::current_xdg_activation_token(),
+        });
     }
 
     fn entry_items(&self, pinned: bool, limit: usize) -> Vec<MenuItem<Self>> {

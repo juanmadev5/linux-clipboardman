@@ -8,7 +8,7 @@ use crate::sensitive::is_sensitive;
 use crate::shortcut::Shortcut;
 use crate::store::{self, Store};
 use crate::thumbnail::Thumbnail;
-use crate::tray::{Tray, TrayAction, TrayEntry};
+use crate::tray::{Tray, TrayAction, TrayEntry, TrayEvent};
 use crate::ui::{Delegate, Protection, SettingsState, ShortcutState, Ui, UiAction};
 use crate::wayland_clipboard::{Probe, WaylandClipboard};
 use crate::x11::X11;
@@ -158,7 +158,7 @@ impl App {
             }
         };
 
-        let (tray_sender, tray_actions) = async_channel::unbounded();
+        let (tray_sender, tray_events) = async_channel::unbounded();
         let tray = Tray::spawn(tray_sender);
         let tray = tray.inspect_err(|e| eprintln!("{APP_NAME}: {e}")).ok();
 
@@ -193,7 +193,7 @@ impl App {
         }
 
         app.forward(clip_events, App::on_clip_event);
-        app.forward(tray_actions, App::on_tray_action);
+        app.forward(tray_events, App::on_tray_event);
         Ok(app)
     }
 
@@ -500,8 +500,8 @@ impl App {
         });
     }
 
-    fn on_tray_action(&self, action: TrayAction) {
-        match action {
+    fn on_tray_event(&self, event: TrayEvent) {
+        match event.action {
             TrayAction::Toggle => self.toggle(),
             TrayAction::Copy(id) => self.copy(id),
             TrayAction::ClearUnpinned => self.clear_unpinned(),
@@ -514,6 +514,12 @@ impl App {
             }
             TrayAction::OpenSettings => self.open_settings(),
             TrayAction::Quit => self.gtk_app.quit(),
+        }
+        // GTK never sees the token from the tray, so it cannot report this by itself.
+        if let Some(startup_id) = event.startup_id
+            && let Some(display) = gdk::Display::default()
+        {
+            display.notify_startup_complete(&startup_id);
         }
     }
 }
