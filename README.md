@@ -5,9 +5,9 @@ the text, images and files you copy, and lets you find and paste them again.
 
 Written in Rust with GTK 4. Works on X11 and Wayland, in English and Spanish.
 
-| History | Tray menu | Settings |
-| :---: | :---: | :---: |
-| <img src="docs/history.png" width="300" alt="History window with a pinned command, a link, code, an image and a file"> | <img src="docs/tray.png" width="300" alt="Tray menu with the pinned and recent entries"> | <img src="docs/settings.png" width="300" alt="Settings page"> |
+| History | Dark theme | Tray menu | Settings |
+| :---: | :---: | :---: | :---: |
+| <img src="docs/history.png" width="300" alt="History window with a pinned link, a command, code, an image and a file"> | <img src="docs/history-dark.png" width="300" alt="The same window with the dark theme"> | <img src="docs/tray.png" width="300" alt="Tray menu with the pinned and recent entries"> | <img src="docs/settings.png" width="300" alt="Settings page"> |
 
 ## Features
 
@@ -23,6 +23,10 @@ Written in Rust with GTK 4. Works on X11 and Wayland, in English and Spanish.
 - **Pause** the history from the tray or the settings.
 
 ## Installation
+
+Download the `.deb` from the
+[latest release](https://github.com/juanmadev5/linux-clipboardman/releases/latest) and
+open it, or build it yourself:
 
 ### Debian, Ubuntu, Linux Mint
 
@@ -76,7 +80,7 @@ copies it, ready to be pasted.
 | Cinnamon (X11) | Yes | Yes | Yes | 6.8 |
 | XFCE (X11) | Yes | Yes | Yes | 4.20, except the tray |
 | MATE (X11) | Yes | Yes [^mate] | Yes | 1.26, except the tray |
-| GNOME (Wayland) | With an extension [^gnome] | Yes [^super-m] | No [^wayland] | 50, except the tray |
+| GNOME (Wayland) | With an extension [^gnome] | Yes [^super-m] | No [^wayland] | 50 |
 | Sway (Wayland) | If the bar supports it | By hand [^manual] | No [^wayland] | 1.11, except the tray |
 | KDE Plasma, Hyprland (Wayland) | If the panel supports it | By hand [^manual] | No [^wayland] | No |
 
