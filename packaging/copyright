@@ -25,7 +25,8 @@ The program includes these components, among other Rust libraries under
 permissive licenses that are listed in Cargo.lock:
 
 OpenSSL, under the Apache License 2.0. On Debian systems the full text is in
-/usr/share/common-licenses/Apache-2.0.
+/usr/share/common-licenses/Apache-2.0. It is also at
+https://www.apache.org/licenses/LICENSE-2.0.
 
 SQLite, in the public domain.
 
