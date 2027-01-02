@@ -166,6 +166,5 @@ to the `dev` branch. Security problems are [reported in private](SECURITY.md).
 
 ## License
 
-Clipboardman is free software under the [GNU General Public License](LICENSE), version 3 or
-later. You can use, change and share it, as long as the versions you share stay under the
-same license.
+Clipboardman is under the [MIT license](LICENSE). You can use, change and share it freely, as
+long as you keep the copyright notice.

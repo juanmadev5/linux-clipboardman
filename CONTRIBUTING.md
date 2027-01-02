@@ -28,5 +28,5 @@ one first so that we can agree on it. Security problems are [reported in private
 
 ## License
 
-Contributions are published under the [GPL, version 3 or later](LICENSE), like the rest of
-the project. You keep the copyright of what you write.
+Contributions are published under the [MIT license](LICENSE), like the rest of the project.
+You keep the copyright of what you write.
