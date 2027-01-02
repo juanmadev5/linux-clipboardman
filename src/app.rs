@@ -1,13 +1,15 @@
-use crate::clip::{Clip, ClipEvent};
+use crate::clip::{Clip, ClipEvent, Kind};
 use crate::config::{self, Config};
 use crate::consts::{APP_ID, APP_NAME, ENV_WAYLAND_DISPLAY, FLAG_BACKGROUND};
 use crate::gdk_clipboard::GdkClipboard;
 use crate::i18n::{self, Language};
+use crate::keyring::{self, KeyringError};
+use crate::sensitive::is_sensitive;
 use crate::shortcut::Shortcut;
-use crate::store::Store;
+use crate::store::{self, Store};
 use crate::thumbnail::Thumbnail;
 use crate::tray::{Tray, TrayAction, TrayEntry};
-use crate::ui::{Delegate, SettingsState, ShortcutState, Ui, UiAction};
+use crate::ui::{Delegate, Protection, SettingsState, ShortcutState, Ui, UiAction};
 use crate::wayland_clipboard::{Probe, WaylandClipboard};
 use crate::x11::X11;
 use crate::{autostart, mime};
@@ -17,6 +19,7 @@ use gtk::{gdk, gio, glib};
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::error::Error;
+use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -29,6 +32,7 @@ const SOFTWARE_RENDERER: &str = "cairo";
 /// GDK loads the GPU driver on startup even if the renderer does not use it.
 const ENV_DISABLED_FEATURES: &str = "GDK_DISABLE";
 const GPU_FEATURES: &str = "gl,vulkan";
+const EXPIRY_CHECK: Duration = Duration::from_secs(60 * 60);
 const ACTIVATION_RETRY: Duration = Duration::from_millis(150);
 
 const INTERFACE_SCHEMA: &str = "org.gnome.desktop.interface";
@@ -48,6 +52,8 @@ struct App {
     gtk_app: gtk::Application,
     executable: String,
     store: RefCell<Store>,
+    protection: Protection,
+    is_paused: Cell<bool>,
     config: RefCell<Config>,
     backend: Backend,
     x11: Option<Rc<X11>>,
@@ -130,7 +136,7 @@ impl App {
         let config = Config::load();
         i18n::set_language(config.language);
         let database = glib::user_data_dir().join(APP_NAME).join(DATABASE_FILE);
-        let store = Store::open(&database, config.max_entries, config.max_total)?;
+        let (store, protection) = open_store(&database, &config)?;
 
         let (clip_sender, clip_events) = async_channel::unbounded();
         let (backend, x11) = match probe {
@@ -141,8 +147,13 @@ impl App {
             None => {
                 let x11 = Rc::new(X11::connect()?);
                 let on_event = move |event| drop(clip_sender.try_send(event));
-                let clipboard =
-                    GdkClipboard::new(display.clipboard(), x11.clone(), config.max_item, on_event);
+                let clipboard = GdkClipboard::new(
+                    display.clipboard(),
+                    x11.clone(),
+                    config.max_item,
+                    is_wayland,
+                    on_event,
+                );
                 (Backend::Gdk(clipboard), Some(x11))
             }
         };
@@ -156,6 +167,8 @@ impl App {
             shortcut: Shortcut::new(&executable),
             executable,
             store: RefCell::new(store),
+            protection,
+            is_paused: Cell::default(),
             config: RefCell::new(config),
             backend,
             can_paste: x11.is_some() && !is_wayland,
@@ -172,7 +185,9 @@ impl App {
         sharpen_text(&display);
         Ui::load_style(&display);
         app.rebuild_ui();
+        app.delete_expired();
         app.refresh();
+        app.watch_expiry();
         if is_first_run {
             app.log_error(app.set_up_first_run());
         }
@@ -190,6 +205,38 @@ impl App {
                 to(&app, event);
             }
         });
+    }
+
+    fn watch_expiry(self: &Rc<Self>) {
+        let app = Rc::downgrade(self);
+        glib::timeout_add_local(EXPIRY_CHECK, move || {
+            let Some(app) = app.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
+            if app.delete_expired() {
+                app.refresh();
+            }
+            glib::ControlFlow::Continue
+        });
+    }
+
+    /// Returns whether there was something to delete.
+    fn delete_expired(&self) -> bool {
+        let Some(max_age) = self.config.borrow().max_age else {
+            return false;
+        };
+        let deleted = self.store.borrow().delete_expired(max_age);
+        deleted.unwrap_or_else(|e| {
+            eprintln!("{APP_NAME}: {e}");
+            0
+        }) > 0
+    }
+
+    fn set_paused(&self, is_paused: bool) {
+        self.is_paused.set(is_paused);
+        if let Some(tray) = &self.tray {
+            tray.update(|tray| tray.set_paused(is_paused));
+        }
     }
 
     fn set_up_first_run(&self) -> Result<(), Box<dyn Error>> {
@@ -230,6 +277,11 @@ impl App {
 
     fn on_clip_event(&self, event: ClipEvent) {
         match event {
+            ClipEvent::New(_) if self.is_paused.get() => self.current.set(None),
+            ClipEvent::New(clip) if self.is_unwanted(&clip) => {
+                self.last_secret.replace(Some(clip.fingerprint()));
+                self.current.set(None);
+            }
             ClipEvent::New(clip) => self.log_error(self.on_new_clip(&clip)),
             ClipEvent::Secret(clip) => {
                 self.last_secret.replace(Some(clip.fingerprint()));
@@ -242,6 +294,12 @@ impl App {
                 }
             }
         }
+    }
+
+    fn is_unwanted(&self, clip: &Clip) -> bool {
+        self.config.borrow().skip_sensitive
+            && clip.kind() == Kind::Text
+            && clip.text().is_some_and(is_sensitive)
     }
 
     fn on_new_clip(&self, clip: &Clip) -> Result<(), Box<dyn Error>> {
@@ -278,13 +336,17 @@ impl App {
             return store.add(clip, &clip.text_preview(), None);
         };
         let format = mime.trim_start_matches(mime::IMAGE_PREFIX).to_uppercase();
-        match Thumbnail::new(data) {
+        match Thumbnail::new(data, self.screen_scale()) {
             Some(thumb) => {
                 let preview = format!("{} × {} {format}", thumb.width, thumb.height);
                 store.add(clip, &preview, Some(&thumb.png))
             }
             None => store.add(clip, &format, None),
         }
+    }
+
+    fn screen_scale(&self) -> i32 {
+        gdk::Display::default().map_or(1, |display| max_scale(&display))
     }
 
     /// Does nothing if the entry has been deleted.
@@ -401,6 +463,9 @@ impl App {
     fn open_settings(&self) {
         self.open();
         self.ui().show_settings(&SettingsState {
+            protection: self.protection,
+            skip_sensitive: self.config.borrow().skip_sensitive,
+            is_paused: self.is_paused.get(),
             autostart: autostart::is_enabled(),
             shortcut: match &self.shortcut {
                 Some(shortcut) => ShortcutState::Managed(shortcut.is_enabled()),
@@ -440,6 +505,13 @@ impl App {
             TrayAction::Toggle => self.toggle(),
             TrayAction::Copy(id) => self.copy(id),
             TrayAction::ClearUnpinned => self.clear_unpinned(),
+            TrayAction::TogglePause => {
+                self.set_paused(!self.is_paused.get());
+                // Keeps the switch right if the settings are on screen.
+                if self.ui().is_settings_open() {
+                    self.open_settings();
+                }
+            }
             TrayAction::OpenSettings => self.open_settings(),
             TrayAction::Quit => self.gtk_app.quit(),
         }
@@ -473,6 +545,11 @@ impl Delegate for App {
                 self.config.borrow_mut().auto_paste = enabled;
                 self.log_error(config::save_auto_paste(enabled));
             }
+            UiAction::SetSkipSensitive(enabled) => {
+                self.config.borrow_mut().skip_sensitive = enabled;
+                self.log_error(config::save_skip_sensitive(enabled));
+            }
+            UiAction::SetPaused(enabled) => self.set_paused(enabled),
             UiAction::SetLanguage(language) => self.set_language(language),
             UiAction::Quit => self.gtk_app.quit(),
         }
@@ -483,6 +560,33 @@ impl Delegate for App {
     }
 }
 
+/// Opens the history encrypted whenever there is a keyring. If the keyring fails
+/// nothing is written, so that what is copied never ends up in the disk as is.
+fn open_store(path: &Path, config: &Config) -> Result<(Store, Protection), Box<dyn Error>> {
+    let (entries, total) = (config.max_entries, config.max_total);
+    match keyring::load_or_create_key() {
+        Ok(key) => {
+            let store = Store::open(path, Some(&key), entries, total)?;
+            Ok((store, Protection::Encrypted))
+        }
+        Err(e @ KeyringError::Missing(_)) if !store::is_encrypted(path) => {
+            eprintln!("{APP_NAME}: {e}");
+            let store = Store::open(path, None, entries, total)?;
+            Ok((store, Protection::NotEncrypted))
+        }
+        Err(e) => {
+            eprintln!("{APP_NAME}: {e}");
+            Ok((Store::in_memory(entries, total)?, Protection::Temporary))
+        }
+    }
+}
+
+fn max_scale(display: &gdk::Display) -> i32 {
+    let monitors = display.monitors();
+    let monitors = monitors.iter::<gdk::Monitor>().flatten();
+    monitors.map(|m| m.scale_factor()).max().unwrap_or(1)
+}
+
 fn x11_surface(window: &gtk::ApplicationWindow) -> Option<X11Surface> {
     window.surface()?.downcast().ok()
 }
@@ -490,12 +594,7 @@ fn x11_surface(window: &gtk::ApplicationWindow) -> Option<X11Surface> {
 /// The software renderer places text between pixels by default, which looks blurry
 /// unless the screen has a high density.
 fn sharpen_text(display: &gdk::Display) {
-    let is_high_density = display
-        .monitors()
-        .iter::<gdk::Monitor>()
-        .flatten()
-        .any(|monitor| monitor.scale_factor() > 1);
-    if is_high_density {
+    if max_scale(display) > 1 {
         return;
     }
     let settings = gtk::Settings::for_display(display);

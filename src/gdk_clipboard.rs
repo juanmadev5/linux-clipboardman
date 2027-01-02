@@ -27,6 +27,7 @@ impl GdkClipboard {
         clipboard: gdk::Clipboard,
         x11: Rc<X11>,
         max_item: usize,
+        is_wayland: bool,
         on_event: impl Fn(ClipEvent) + 'static,
     ) -> GdkClipboard {
         let generation = Rc::new(Cell::new(0u64));
@@ -41,6 +42,9 @@ impl GdkClipboard {
             let (x11, on_event) = (x11.clone(), on_event.clone());
             glib::spawn_future_local(async move {
                 let is_empty = clipboard.formats().mime_types().is_empty();
+                if !is_empty {
+                    x11.remember_clipboard_owner();
+                }
                 // Asked first, while the source application is surely alive.
                 let is_secret = !is_empty && x11.is_clipboard_secret().await;
                 glib::timeout_future(if is_empty { EMPTY_DELAY } else { SETTLE_DELAY }).await;
@@ -49,7 +53,10 @@ impl GdkClipboard {
                 }
                 let event = if !is_empty {
                     read(&clipboard, max_item, is_secret).await
-                } else if matches!(x11.clipboard_owner(), Ok(None)) {
+                } else if matches!(x11.clipboard_owner(), Ok(None))
+                    // In Wayland sessions the owner is always the window manager.
+                    && (is_wayland || !x11.is_last_owner_alive())
+                {
                     ClipEvent::Cleared
                 } else {
                     ClipEvent::Ignored

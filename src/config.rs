@@ -3,24 +3,32 @@ use crate::i18n::Language;
 use gtk::glib;
 use std::error::Error;
 use std::path::PathBuf;
+use std::time::Duration;
 
 const FILE_NAME: &str = "config.ini";
 const GROUP: &str = "clipboardman";
 const KEY_MAX_ENTRIES: &str = "max_entries";
 const KEY_MAX_ITEM_MB: &str = "max_item_mb";
 const KEY_MAX_TOTAL_MB: &str = "max_total_mb";
+const KEY_MAX_AGE_DAYS: &str = "max_age_days";
+const KEY_SKIP_SENSITIVE: &str = "skip_sensitive";
 const KEY_AUTO_PASTE: &str = "auto_paste";
 const KEY_LANGUAGE: &str = "language";
 
 const DEFAULT_MAX_ENTRIES: u32 = 200;
 const DEFAULT_MAX_ITEM_MB: u32 = 32;
 const DEFAULT_MAX_TOTAL_MB: u32 = 512;
+const DEFAULT_MAX_AGE_DAYS: u32 = 30;
+const SECONDS_PER_DAY: u64 = 24 * 60 * 60;
 const BYTES_PER_MB: u64 = 1024 * 1024;
 
 pub struct Config {
     pub max_entries: usize,
     pub max_item: usize,
     pub max_total: u64,
+    /// `None` to keep the entries forever.
+    pub max_age: Option<Duration>,
+    pub skip_sensitive: bool,
     pub auto_paste: bool,
     pub language: Language,
 }
@@ -41,10 +49,17 @@ impl From<&glib::KeyFile> for Config {
                 .unwrap_or(default)
         };
         let bytes = |key: &str, default: u32| u64::from(positive(key, default)) * BYTES_PER_MB;
+        let max_age_days = match file.integer(GROUP, KEY_MAX_AGE_DAYS) {
+            Ok(0) => None,
+            _ => Some(positive(KEY_MAX_AGE_DAYS, DEFAULT_MAX_AGE_DAYS)),
+        };
         Config {
             max_entries: positive(KEY_MAX_ENTRIES, DEFAULT_MAX_ENTRIES) as usize,
             max_item: bytes(KEY_MAX_ITEM_MB, DEFAULT_MAX_ITEM_MB) as usize,
             max_total: bytes(KEY_MAX_TOTAL_MB, DEFAULT_MAX_TOTAL_MB),
+            max_age: max_age_days
+                .map(|days| Duration::from_secs(u64::from(days) * SECONDS_PER_DAY)),
+            skip_sensitive: file.boolean(GROUP, KEY_SKIP_SENSITIVE).unwrap_or(true),
             auto_paste: file.boolean(GROUP, KEY_AUTO_PASTE).unwrap_or(true),
             language: file
                 .string(GROUP, KEY_LANGUAGE)
@@ -65,6 +80,10 @@ pub fn save_language(language: Language) -> Result<(), Box<dyn Error>> {
 
 pub fn save_auto_paste(enabled: bool) -> Result<(), Box<dyn Error>> {
     update(|file| file.set_boolean(GROUP, KEY_AUTO_PASTE, enabled))
+}
+
+pub fn save_skip_sensitive(enabled: bool) -> Result<(), Box<dyn Error>> {
+    update(|file| file.set_boolean(GROUP, KEY_SKIP_SENSITIVE, enabled))
 }
 
 fn update(change: impl FnOnce(&glib::KeyFile)) -> Result<(), Box<dyn Error>> {

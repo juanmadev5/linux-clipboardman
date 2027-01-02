@@ -2,8 +2,9 @@ use crate::clip::Kind;
 use crate::consts::DISPLAY_NAME;
 use crate::i18n::{Language, strings};
 use crate::store::Entry;
+use crate::thumbnail::{self, MAX_HEIGHT, MAX_WIDTH};
 use gtk::prelude::*;
-use gtk::{gdk, glib, pango};
+use gtk::{gdk, glib, graphene, pango};
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::rc::{Rc, Weak};
@@ -13,7 +14,6 @@ const WIDTH: i32 = 440;
 const HEIGHT: i32 = 540;
 const SPACING: i32 = 6;
 const MARGIN: i32 = 10;
-const THUMBNAIL_HEIGHT: i32 = 96;
 const PREVIEW_LINES: i32 = 3;
 const PAGE_ROWS: isize = 6;
 
@@ -51,6 +51,8 @@ pub enum UiAction {
     SetAutostart(bool),
     SetShortcut(bool),
     SetAutoPaste(bool),
+    SetSkipSensitive(bool),
+    SetPaused(bool),
     SetLanguage(Language),
     Quit,
 }
@@ -66,7 +68,19 @@ pub enum ShortcutState {
     Manual(String),
 }
 
+/// How the history is stored.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Protection {
+    Encrypted,
+    NotEncrypted,
+    /// Only in memory, because the keyring did not give the key.
+    Temporary,
+}
+
 pub struct SettingsState {
+    pub protection: Protection,
+    pub skip_sensitive: bool,
+    pub is_paused: bool,
     pub autostart: bool,
     pub shortcut: ShortcutState,
     /// `None` when the session does not allow it.
@@ -259,6 +273,10 @@ impl Ui {
         self.window.is_visible()
     }
 
+    pub fn is_settings_open(&self) -> bool {
+        self.is_open() && self.pages.visible_child_name().as_deref() == Some(PAGE_SETTINGS)
+    }
+
     /// Whether the window has just been closed by the click or the shortcut that
     /// is now asking to toggle it.
     pub fn was_just_dismissed(&self) -> bool {
@@ -357,16 +375,21 @@ impl Ui {
             .and_then(|png| gdk::Texture::from_bytes(&glib::Bytes::from(png)).ok());
         match thumbnail {
             Some(texture) => {
+                let (width, height) =
+                    thumbnail::fit(texture.width(), texture.height(), MAX_WIDTH, MAX_HEIGHT);
                 let picture = gtk::Picture::builder()
-                    .paintable(&texture)
-                    .can_shrink(true)
+                    .paintable(&at_size(&texture, width, height))
+                    // Any other size would blur it.
+                    .can_shrink(false)
                     .halign(gtk::Align::Start)
-                    .hexpand(true)
+                    .valign(gtk::Align::Center)
                     .tooltip_text(&entry.preview)
-                    .height_request(texture.height().min(THUMBNAIL_HEIGHT))
-                    .width_request(texture.width())
+                    .height_request(height)
+                    .width_request(width)
                     .build();
-                content.append(&picture);
+                let area = gtk::Box::builder().hexpand(true).build();
+                area.append(&picture);
+                content.append(&area);
             }
             None => {
                 // Hyphens added when wrapping would look like part of the content.
@@ -507,20 +530,24 @@ impl Ui {
             }
             ShortcutState::Manual(command) => {
                 self.add_setting(text.shortcut, None);
-                let help = gtk::Label::builder()
-                    .label(format!("{}\n{command}", text.shortcut_unsupported))
-                    .xalign(0.0)
-                    .wrap(true)
-                    .wrap_mode(pango::WrapMode::WordChar)
-                    .css_classes([CLASS_DIM])
-                    .build();
-                self.settings.append(&help);
+                self.add_note(&format!("{}\n{command}", text.shortcut_unsupported));
             }
         }
         if let Some(enabled) = state.auto_paste {
             self.add_switch(text.auto_paste, enabled, UiAction::SetAutoPaste);
         }
+        self.add_switch(
+            text.skip_sensitive,
+            state.skip_sensitive,
+            UiAction::SetSkipSensitive,
+        );
+        self.add_switch(text.pause, state.is_paused, UiAction::SetPaused);
         self.add_language_choice(state.language);
+        self.add_note(match state.protection {
+            Protection::Encrypted => text.encrypted,
+            Protection::NotEncrypted => text.not_encrypted,
+            Protection::Temporary => text.temporary,
+        });
 
         let quit = gtk::Button::builder()
             .label(text.quit)
@@ -536,6 +563,17 @@ impl Ui {
         self.settings.append(&quit);
         self.pages.set_visible_child_name(PAGE_SETTINGS);
         first.grab_focus();
+    }
+
+    fn add_note(&self, note: &str) {
+        let label = gtk::Label::builder()
+            .label(note)
+            .xalign(0.0)
+            .wrap(true)
+            .wrap_mode(pango::WrapMode::WordChar)
+            .css_classes([CLASS_DIM])
+            .build();
+        self.settings.append(&label);
     }
 
     fn add_setting(&self, label: &str, control: Option<&gtk::Widget>) {
@@ -594,6 +632,21 @@ impl Ui {
         }
         self.add_setting(strings().language, Some(choices.upcast_ref()));
     }
+}
+
+/// Thumbnails have more pixels than their logical size on high density screens.
+fn at_size(texture: &gdk::Texture, width: i32, height: i32) -> gdk::Paintable {
+    if (texture.width(), texture.height()) == (width, height) {
+        return texture.clone().upcast();
+    }
+    let size = graphene::Size::new(width as f32, height as f32);
+    let snapshot = gtk::Snapshot::new();
+    snapshot.append_texture(
+        texture,
+        &graphene::Rect::new(0.0, 0.0, size.width(), size.height()),
+    );
+    let paintable = snapshot.to_paintable(Some(&size));
+    paintable.unwrap_or_else(|| texture.clone().upcast())
 }
 
 fn page() -> gtk::Box {

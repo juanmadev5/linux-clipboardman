@@ -1,6 +1,6 @@
 use crate::mime;
 use gtk::glib;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::error::Error;
 use std::time::Duration;
 use x11rb::connection::Connection;
@@ -79,6 +79,7 @@ pub struct X11 {
     root: Window,
     atoms: Atoms,
     replies: RefCell<Vec<SelectionNotifyEvent>>,
+    last_owner: Cell<Option<Window>>,
 }
 
 impl X11 {
@@ -91,6 +92,7 @@ impl X11 {
             root,
             atoms,
             replies: RefCell::default(),
+            last_owner: Cell::default(),
         })
     }
 
@@ -98,6 +100,21 @@ impl X11 {
         let selection = self.atoms.CLIPBOARD;
         let reply = self.connection.get_selection_owner(selection)?.reply()?;
         Ok((reply.owner != NONE).then_some(reply.owner))
+    }
+
+    pub fn remember_clipboard_owner(&self) {
+        if let Ok(Some(owner)) = self.clipboard_owner() {
+            self.last_owner.set(Some(owner));
+        }
+    }
+
+    /// Whether the last owner of the clipboard is still running. If so, it has
+    /// emptied the clipboard on purpose, as password managers do.
+    pub fn is_last_owner_alive(&self) -> bool {
+        self.last_owner.get().is_some_and(|window| {
+            let request = self.connection.get_window_attributes(window);
+            request.is_ok_and(|cookie| cookie.reply().is_ok())
+        })
     }
 
     /// Whether the window manager has taken over the clipboard, which it does

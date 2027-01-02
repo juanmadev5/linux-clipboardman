@@ -1,10 +1,12 @@
 use clipboardman::clip::Clip;
-use clipboardman::store::Store;
+use clipboardman::keyring::Key;
+use clipboardman::store::{Store, is_encrypted};
 use std::collections::HashSet;
 use std::ops::{Deref, DerefMut};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
 
 static NEXT_DIR: AtomicU32 = AtomicU32::new(0);
 
@@ -35,7 +37,7 @@ impl Drop for TempStore {
 fn store(max_entries: usize, max_total: u64) -> TempStore {
     let unique = NEXT_DIR.fetch_add(1, Ordering::Relaxed);
     let dir = std::env::temp_dir().join(format!("clipboardman-{}-{unique}", std::process::id()));
-    let store = Store::open(&dir.join("history.db"), max_entries, max_total).unwrap();
+    let store = Store::open(&dir.join("history.db"), None, max_entries, max_total).unwrap();
     TempStore { store, dir }
 }
 
@@ -108,6 +110,65 @@ fn database_is_private_and_persistent() {
     let mode = |p| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode(path.clone()), 0o600);
     assert_eq!(mode(s.dir.clone()), 0o700);
-    s.store = Store::open(&path, 10, 1000).unwrap();
+    s.store = Store::open(&path, None, 10, 1000).unwrap();
     assert_eq!(previews(&s), ["persistent"]);
+}
+
+#[test]
+fn plain_history_is_encrypted_without_losing_entries() {
+    let mut s = store(10, 1000);
+    let pinned = add(&mut s, "visible secret");
+    s.toggle_pin(pinned).unwrap();
+    add(&mut s, "b");
+    let path = s.dir.join("history.db");
+    assert!(!is_encrypted(&path));
+
+    let key = Key::generate().unwrap();
+    for _ in 0..2 {
+        s.store = Store::open(&path, Some(&key), 10, 1000).unwrap();
+        assert_eq!(previews(&s), ["visible secret", "b"]);
+        assert!(s.list().unwrap()[0].pinned);
+        assert_eq!(s.load(pinned).unwrap(), Some(text("visible secret")));
+    }
+    assert!(is_encrypted(&path));
+    let files: Vec<PathBuf> = std::fs::read_dir(&s.dir)
+        .unwrap()
+        .map(|file| file.unwrap().path())
+        .collect();
+    assert_eq!(files, std::slice::from_ref(&path));
+    let raw = std::fs::read(&path).unwrap();
+    assert!(!raw.windows(6).any(|bytes| bytes == b"secret"));
+    let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+}
+
+#[test]
+fn history_with_another_key_is_kept_apart() {
+    let mut s = store(10, 1000);
+    let path = s.dir.join("history.db");
+    let (old, new) = (Key::generate().unwrap(), Key::generate().unwrap());
+    s.store = Store::open(&path, Some(&old), 10, 1000).unwrap();
+    add(&mut s, "a");
+    s.store = Store::open(&path, Some(&new), 10, 1000).unwrap();
+    assert!(previews(&s).is_empty());
+    let aside = std::fs::read_dir(&s.dir)
+        .unwrap()
+        .map(|file| file.unwrap().path())
+        .find(|file| *file != path)
+        .unwrap();
+    s.store = Store::open(&aside, Some(&old), 10, 1000).unwrap();
+    assert_eq!(previews(&s), ["a"]);
+}
+
+#[test]
+fn only_old_unpinned_entries_expire() {
+    let mut s = store(10, 1000);
+    let pinned = add(&mut s, "pinned");
+    s.toggle_pin(pinned).unwrap();
+    add(&mut s, "old");
+    assert_eq!(s.delete_expired(Duration::from_secs(60)).unwrap(), 0);
+    std::thread::sleep(Duration::from_millis(2100));
+    add(&mut s, "new");
+    assert_eq!(s.delete_expired(Duration::from_secs(1)).unwrap(), 1);
+    assert_eq!(previews(&s), ["pinned", "new"]);
 }

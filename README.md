@@ -16,14 +16,17 @@ Written in Rust with GTK 4. Works on X11 and Wayland, in English and Spanish.
 - **Pinned entries** stay on top and survive "Clear all except pinned".
 - **Automatic paste** into the window you were using, on X11.
 - **Nothing gets lost** when you close the application you copied from.
+- **Encrypted history**, with a key kept in the keyring of your desktop.
 - **Passwords stay out:** content marked as secret by password managers such as
-  KeePassXC is never saved.
+  KeePassXC is never saved. Private keys, well-known access tokens and card numbers
+  are skipped too, even if they are not marked.
+- **Pause** the history from the tray or the settings.
 
 ## Installation
 
 ### Debian, Ubuntu, Linux Mint
 
-Building needs Rust 1.92 or newer, a C compiler and the GTK 4 headers:
+Building needs Rust 1.92 or newer, a C compiler, Perl and the GTK 4 headers:
 
 ```sh
 sudo apt install build-essential libgtk-4-dev
@@ -31,12 +34,14 @@ sudo apt install build-essential libgtk-4-dev
 ```
 
 If you do not have Rust, get it from [rustup.rs](https://rustup.rs). Then open the
-`.deb` file created in `target/` to install it. The package works on the
+`.deb` file created in `target/` to install it, or run
+`sudo apt install ./target/clipboardman_*.deb`. Both also install what it needs; `dpkg -i`
+does not. The package works on the
 distribution release it was built on and on newer ones.
 
 ### Other distributions
 
-Install Rust, a C compiler and the GTK 4 development package, then run:
+Install Rust, a C compiler, Make, Perl and the GTK 4 development package, then run:
 
 ```sh
 cargo build --release
@@ -97,16 +102,27 @@ max_entries=200
 max_item_mb=32
 # Space for all the entries that are not pinned, in MB
 max_total_mb=512
+# Days to keep the entries that are not used or pinned. 0 keeps them forever
+max_age_days=30
 ```
 
 ## Privacy
 
 The history never leaves your computer. It is stored in
-`~/.local/share/clipboardman/history.db`, which only your user can read, but it is
-**not encrypted**. Deleted entries are overwritten, not just unlinked.
+`~/.local/share/clipboardman/history.db`, which only your user can read, encrypted
+with SQLCipher. The key is in the keyring of the desktop (GNOME Keyring, KWallet or
+KeePassXC). This protects the file if someone gets the disk or a backup, but not from
+programs that run as your user while the keyring is unlocked.
 
-A password is only recognized if the application marks it as secret. If yours does
-not, delete the entry after using it.
+- A history saved by an older version is encrypted the first time it is opened.
+- If the keyring is locked and you do not unlock it, nothing is written to the disk:
+  what you copy is forgotten when you quit, and the saved history is left alone.
+- If the desktop has no keyring, the history is saved without encryption. The
+  settings page tells which is the case.
+- Without the key the history cannot be recovered.
+
+An ordinary password is only recognized if the application marks it as secret. If
+yours does not, pause the history first or delete the entry after using it.
 
 ## Uninstalling
 
@@ -133,6 +149,8 @@ cargo clippy --all-targets
 | `src/wayland_clipboard.rs` | Clipboard on compositors with data-control |
 | `src/x11.rs` | Focus, automatic paste and password detection on X11 |
 | `src/store.rs` | History database (SQLite) |
+| `src/keyring.rs` | Key of the history, in the desktop keyring |
+| `src/sensitive.rs` | Detection of keys, tokens and card numbers |
 | `src/shortcut.rs` | Keyboard shortcut on each desktop |
 | `src/ui.rs`, `src/tray.rs` | Window and tray icon |
 | `src/i18n.rs` | Translations |

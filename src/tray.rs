@@ -1,7 +1,7 @@
 use crate::consts::{APP_ICON, APP_ID, DISPLAY_NAME};
 use crate::i18n::strings;
 use ksni::blocking::{Handle, TrayMethods};
-use ksni::menu::{MenuItem, StandardItem};
+use ksni::menu::{CheckmarkItem, MenuItem, StandardItem};
 
 const MAX_LABEL_CHARS: usize = 50;
 const MAX_PINNED: usize = 10;
@@ -10,6 +10,7 @@ const MAX_RECENT: usize = 10;
 const ICON_PINNED: &str = "starred-symbolic";
 const ICON_CLEAR: &str = "edit-clear-all-symbolic";
 const ICON_SETTINGS: &str = "preferences-system-symbolic";
+const ICON_PAUSED: &str = "media-playback-pause-symbolic";
 const ICON_QUIT: &str = "application-exit-symbolic";
 
 #[derive(Clone, Copy, Debug)]
@@ -17,6 +18,7 @@ pub enum TrayAction {
     Toggle,
     Copy(i64),
     ClearUnpinned,
+    TogglePause,
     OpenSettings,
     Quit,
 }
@@ -30,6 +32,7 @@ pub struct TrayEntry {
 pub struct Tray {
     actions: async_channel::Sender<TrayAction>,
     entries: Vec<TrayEntry>,
+    is_paused: bool,
 }
 
 impl Tray {
@@ -37,6 +40,7 @@ impl Tray {
         let tray = Tray {
             actions,
             entries: Vec::new(),
+            is_paused: false,
         };
         // With autostart the panel may come up after us, so wait for it.
         tray.assume_sni_available(true).spawn()
@@ -44,6 +48,10 @@ impl Tray {
 
     pub fn set_entries(&mut self, entries: Vec<TrayEntry>) {
         self.entries = entries;
+    }
+
+    pub fn set_paused(&mut self, is_paused: bool) {
+        self.is_paused = is_paused;
     }
 
     fn item(&self, label: String, icon: &str, action: TrayAction) -> MenuItem<Self> {
@@ -81,7 +89,12 @@ impl ksni::Tray for Tray {
     }
 
     fn icon_name(&self) -> String {
-        APP_ICON.to_string()
+        if self.is_paused {
+            ICON_PAUSED
+        } else {
+            APP_ICON
+        }
+        .to_string()
     }
 
     fn tool_tip(&self) -> ksni::ToolTip {
@@ -109,6 +122,13 @@ impl ksni::Tray for Tray {
         }
         menu.push(MenuItem::Separator);
         menu.extend([
+            CheckmarkItem {
+                label: text.pause.to_string(),
+                checked: self.is_paused,
+                activate: Box::new(|tray: &mut Self| tray.send(TrayAction::TogglePause)),
+                ..Default::default()
+            }
+            .into(),
             self.item(
                 text.clear_unpinned.to_string(),
                 ICON_CLEAR,

@@ -25,3 +25,12 @@ fn missing_file_uses_defaults() {
     assert!(config.auto_paste);
     assert_eq!(config.language, Language::Auto);
 }
+
+#[test]
+fn entries_expire_unless_disabled() {
+    let days = |data: &str| parse(data).max_age.map(|age| age.as_secs() / 86_400);
+    assert_eq!(days("[clipboardman]\n"), Some(30));
+    assert_eq!(days("[clipboardman]\nmax_age_days=7\n"), Some(7));
+    assert_eq!(days("[clipboardman]\nmax_age_days=0\n"), None);
+    assert_eq!(days("[clipboardman]\nmax_age_days=-1\n"), Some(30));
+}

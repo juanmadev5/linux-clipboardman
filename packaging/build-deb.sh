@@ -29,6 +29,8 @@ Section: utils
 Priority: optional
 Installed-Size: $(du -sk "$root/usr" | cut -f1)
 Depends: libc6 (>= $glibc), libgtk-4-1 (>= 4.6)
+Recommends: gnome-keyring | kwalletmanager | keepassxc
+Suggests: gnome-shell-extension-appindicator
 Description: Clipboard history for the desktop
  Keeps text, images and files that were copied, with search, pinned
  entries, a tray icon and a keyboard shortcut.
