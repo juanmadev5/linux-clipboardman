@@ -24,35 +24,53 @@ Written in Rust with GTK 4. Works on X11 and Wayland, in English and Spanish.
 
 ## Installation
 
-Download the `.deb` from the
-[latest release](https://github.com/juanmadev5/linux-clipboardman/releases/latest) and
-open it, or build it yourself:
+Download the file for your system from the
+[latest release](https://github.com/juanmadev5/linux-clipboardman/releases/latest). There
+are packages for 64-bit PCs (`amd64`, `x86_64`) and ARM (`arm64`, `aarch64`). They need
+glibc 2.34 and GTK 4.6, or newer: Debian 12, Ubuntu 22.04, and any Fedora that still gets
+updates have them.
 
 ### Debian, Ubuntu, Linux Mint
 
-Building needs Rust 1.92 or newer, a C compiler, Perl and the GTK 4 headers:
+Open the `.deb`, or run this in the folder where you saved it:
 
 ```sh
-sudo apt install build-essential libgtk-4-dev
-./packaging/build-deb.sh
+sudo apt install ./clipboardman_*.deb
 ```
 
-If you do not have Rust, get it from [rustup.rs](https://rustup.rs). Then open the
-`.deb` file created in `target/` to install it, or run
-`sudo apt install ./target/clipboardman_*.deb`. Both also install what it needs; `dpkg -i`
-does not. The package works on the
-distribution release it was built on and on newer ones.
+Both also install what it needs; `dpkg -i` does not.
+
+### Fedora
+
+```sh
+sudo dnf install ./clipboardman-*.rpm
+```
 
 ### Other distributions
 
-Install Rust, a C compiler, Make, Perl and the GTK 4 development package, then run:
+Install GTK 4 with your package manager and extract the `.tar.xz` in `/usr/local`:
 
 ```sh
-cargo build --release
-sudo install -Dm755 target/release/clipboardman /usr/local/bin/clipboardman
-sudo install -Dm644 packaging/dev.clipboardman.Clipboardman.desktop \
-  /usr/local/share/applications/dev.clipboardman.Clipboardman.desktop
+sudo tar -xJf clipboardman-*-linux-*.tar.xz -C /usr/local --strip-components=1
 ```
+
+### Building it yourself
+
+Building needs Rust 1.92 or newer, a C compiler, Make, Perl and the GTK 4 headers. If you
+do not have Rust, get it from [rustup.rs](https://rustup.rs).
+
+```sh
+sudo apt install build-essential libgtk-4-dev             # Debian, Ubuntu, Linux Mint
+sudo dnf install gcc make perl gtk4-devel rpm-build       # Fedora
+```
+
+Then create the package you want in `target/`:
+
+```sh
+./packaging/build.sh deb    # or rpm, or tar
+```
+
+It works on the distribution release it was built on and on newer ones.
 
 ## Usage
 
@@ -131,8 +149,15 @@ yours does not, pause the history first or delete the entry after using it.
 ## Uninstalling
 
 Turn off **Open with Super+V** and **Start with the session** in the settings, quit
-the application and remove the `clipboardman` package. To delete the history and
-the options too:
+the application and remove the `clipboardman` package. If you used the `.tar.xz`, run
+this instead:
+
+```sh
+sudo rm -r /usr/local/bin/clipboardman /usr/local/share/doc/clipboardman \
+  /usr/local/share/applications/dev.clipboardman.Clipboardman.desktop
+```
+
+To delete the history and the options too:
 
 ```sh
 rm -r ~/.local/share/clipboardman ~/.config/clipboardman
