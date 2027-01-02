@@ -19,6 +19,7 @@ trap 'rm -rf "$root"' EXIT
 
 install -Dm755 "$binary" "$root/usr/bin/$NAME"
 install -Dm644 "packaging/$DESKTOP_FILE" "$root/usr/share/applications/$DESKTOP_FILE"
+install -Dm644 packaging/copyright "$root/usr/share/doc/$NAME/copyright"
 install -d "$root/DEBIAN"
 cat > "$root/DEBIAN/control" <<CONTROL
 Package: $NAME

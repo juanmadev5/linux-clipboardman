@@ -1,0 +1,36 @@
+name: Bug report
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not include passwords or private content from your clipboard.
+        Report security problems [in private](https://github.com/juanmadev5/linux-clipboardman/security/advisories/new) instead.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happens
+      description: What you did, what you expected and what happened instead
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Distribution, desktop and session
+      placeholder: Ubuntu 26.04, GNOME 50, Wayland
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Clipboardman version
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Messages
+      description: Quit Clipboardman, run `clipboardman` in a terminal and paste what it prints
+      render: text

@@ -158,3 +158,14 @@ cargo clippy --all-targets
 | `src/shortcut.rs` | Keyboard shortcut on each desktop |
 | `src/ui.rs`, `src/tray.rs` | Window and tray icon |
 | `src/i18n.rs` | Translations |
+
+## Contributing
+
+Everyone is welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first, and send pull requests
+to the `dev` branch. Security problems are [reported in private](SECURITY.md).
+
+## License
+
+Clipboardman is free software under the [GNU General Public License](LICENSE), version 3 or
+later. You can use, change and share it, as long as the versions you share stay under the
+same license.

@@ -4,6 +4,8 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.92"
 description = "Clipboard manager for Linux (X11 and Wayland)"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/juanmadev5/linux-clipboardman"
 
 [dependencies]
 async-channel = "2.5"
